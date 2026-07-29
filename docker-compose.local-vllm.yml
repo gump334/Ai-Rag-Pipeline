@@ -1,0 +1,75 @@
+# Local/Linux alternative — vLLM as the chat LLM (OpenAI-compatible on :8001),
+# Ollama retained ONLY for embeddings (nomic-embed-text).
+# NOTE: vLLM on Mac runs CPU-only and is slow; this file is mainly for parity
+# testing before deploying docker-compose.gpu.yml on the Ubuntu server.
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: rag-vllm
+    command: >
+      --model Qwen/Qwen2.5-7B-Instruct
+      --served-model-name local-model
+      --max-model-len 8192
+    ports:
+      - "8001:8000"          # browser-reachable OpenAI-compatible API
+    volumes:
+      - vllm_models:/root/.cache/huggingface
+    networks: [rag]
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama-embed
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [rag]
+
+  backend:
+    build: ./backend
+    container_name: rag-backend
+    env_file: .env
+    environment:
+      LLM_PROVIDER: vllm
+      LLM_BASE_URL: http://vllm:8000/v1
+      LLM_MODEL: local-model
+      EMBED_BASE_URL: http://ollama:11434
+      VECTOR_STORE: chroma
+      DOC_SOURCE: local
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/docs:/app/data/docs:ro
+      - ./logs:/app/logs
+      - chroma_data:/app/chroma_data
+    depends_on:
+      ollama:
+        condition: service_healthy
+      vllm:
+        condition: service_started
+    networks: [rag]
+
+  frontend:
+    build: ./frontend
+    container_name: rag-frontend
+    environment:
+      LLM_UPSTREAM: http://vllm:8000
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks: [rag]
+
+volumes:
+  vllm_models:
+  ollama_models:
+  chroma_data:
+
+networks:
+  rag:
+    driver: bridge

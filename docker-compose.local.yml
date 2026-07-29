@@ -1,0 +1,74 @@
+# Local development on Mac — Ollama (CPU/Apple Silicon Metal), ChromaDB service.
+# LLM is browser-reachable at http://localhost:11434 and http://localhost:3000/llm/
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama
+    ports:
+      - "11434:11434"        # published so the LLM API is reachable from the browser
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [rag]
+
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: rag-chromadb
+    volumes:
+      - chroma_data:/data
+    networks: [rag]         # internal only — not published to host
+
+  backend:
+    build: ./backend
+    container_name: rag-backend
+    env_file: .env
+    environment:
+      LLM_PROVIDER: ollama
+      LLM_BASE_URL: http://ollama:11434/v1
+      EMBED_BASE_URL: http://ollama:11434
+      VECTOR_STORE: chroma
+      # ChromaDB runs as a service (not in-process): the ingestion job is a
+      # separate process, and Chroma's persistent mode is single-process only.
+      CHROMA_HTTP_HOST: chromadb
+      CHROMA_HTTP_PORT: 8000
+      DOC_SOURCE: local
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/docs:/app/data/docs:ro
+      - ./logs:/app/logs
+    depends_on:
+      ollama:
+        condition: service_healthy
+      chromadb:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [rag]
+
+  frontend:
+    build: ./frontend
+    container_name: rag-frontend
+    environment:
+      LLM_UPSTREAM: http://ollama:11434
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks: [rag]
+
+volumes:
+  ollama_models:
+  chroma_data:
+
+networks:
+  rag:
+    driver: bridge

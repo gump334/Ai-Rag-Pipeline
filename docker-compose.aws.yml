@@ -1,0 +1,73 @@
+# AWS production — Ollama GPU on the EC2/GPU host, documents in S3,
+# vectors in AWS OpenSearch (managed service, reached via IAM SigV4).
+# Backend inherits AWS credentials from the instance role — do not put
+# AWS keys in .env on this host.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [rag]
+
+  backend:
+    build: ./backend
+    container_name: rag-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LLM_PROVIDER: ollama
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: ${LLM_MODEL:-gemma3:27b}
+      EMBED_BASE_URL: http://ollama:11434
+      VECTOR_STORE: opensearch
+      DOC_SOURCE: s3
+      # API-key auth off — a network-level access gateway (VPN/SDP) is
+      # the access boundary; audit log entries are unattributed while off.
+      AUTH_ENABLED: "false"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./logs:/app/logs
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [rag]
+
+  frontend:
+    build: ./frontend
+    container_name: rag-frontend
+    restart: unless-stopped
+    environment:
+      LLM_UPSTREAM: http://ollama:11434
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - ./frontend/nginx-tls.conf.template:/etc/nginx/templates/tls.conf.template:ro
+    depends_on:
+      - backend
+    networks: [rag]
+
+volumes:
+  ollama_models:
+
+networks:
+  rag:
+    driver: bridge

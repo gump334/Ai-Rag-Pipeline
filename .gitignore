@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+frontend/dist/
+chroma_data/
+logs/*.jsonl
+data/*
+!data/docs/
+data/docs/*
+!data/docs/.gitkeep
+.DS_Store
+*.egg-info/
+CLAUDE.md
