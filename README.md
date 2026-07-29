@@ -5,16 +5,68 @@ An AI operational assistant for teams managing their own internal documentation 
 - **Purpose, design, traffic flow, and data boundary:** [ARCHITECTURE.md](ARCHITECTURE.md)
 - **Deployment guide, diagram, and costs:** [DEPLOYMENT.md](DEPLOYMENT.md)
 
-## Quick start
+## Local deployment (Mac, Ollama)
+
+Everything runs in Docker — no cloud account needed. This is the "before
+AWS" path: Ollama for inference, ChromaDB for the vector store, documents
+read straight from a local folder.
+
+1. **Configure environment**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   The defaults work out of the box for local dev (`VECTOR_STORE=chroma`,
+   `DOC_SOURCE=local`, dev API key `dev-key:admin`). Edit `.env` if you want
+   a different chat/embedding model (`LLM_MODEL`, `EMBED_MODEL`).
+
+2. **Build and start the stack**
+
+   ```bash
+   docker compose -f docker-compose.local.yml up -d --build
+   ```
+
+   This starts four containers: Ollama, ChromaDB, the FastAPI backend, and
+   the React frontend.
+
+3. **Pull the models into Ollama**
+
+   ```bash
+   ./scripts/pull_models.sh
+   ```
+
+   One-time download (a few GB, depending on the model).
+
+4. **Add documents and ingest them**
+
+   ```bash
+   cp your-runbook.pdf data/docs/
+   ./scripts/ingest_local.sh
+   ```
+
+   Check `curl http://localhost:8000/health` — `chunks_indexed` should be
+   greater than 0 once ingestion finishes.
+
+5. **Open the UI**
+
+   ```bash
+   open http://localhost:3000
+   ```
+
+   Ask a question about one of your ingested documents; the answer should
+   come back with a source card citing the document.
+
+To stop everything: `docker compose -f docker-compose.local.yml down` (add
+`-v` to also wipe the Ollama model cache and vector store).
+
+## Cloud deployment
+
+Once you've validated the assistant locally, `docker-compose.aws.yml` moves
+documents to S3 and the vector store to OpenSearch, for a GPU EC2 host in a
+private subnet. See [DEPLOYMENT.md](DEPLOYMENT.md) for the full walkthrough.
 
 ```bash
-# Local dev (Mac, Ollama)
-docker compose -f docker-compose.local.yml up -d --build
-./scripts/pull_models.sh
-./scripts/ingest_local.sh
-open http://localhost:3000
-
-# Cloud production (S3 docs + OpenSearch vectors + GPU EC2)
 docker compose -f docker-compose.aws.yml up -d --build
 ```
 
