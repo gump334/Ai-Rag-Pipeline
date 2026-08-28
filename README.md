@@ -146,6 +146,7 @@ PDF, DOCX, Markdown, and plain text. `scripts/to_markdown.py` converts
 needed.
 
 ## Repository layout
+test
 
 ```
 backend/     FastAPI RAG service (retrieval, ingestion, security, audit)
